@@ -1,6 +1,6 @@
 import { useRef } from 'react';
 import { render } from '@testing-library/react';
-import { useInertBackground } from './useInertBackground';
+import { runWhenNotInert, useInertBackground } from './useInertBackground';
 
 function Overlay({ isActive }: { isActive: boolean }) {
   const ref = useRef<HTMLDivElement>(null);
@@ -58,5 +58,63 @@ describe('useInertBackground', () => {
   it('should do nothing while inactive', () => {
     render(<Overlay isActive={false} />);
     expect(background).not.toHaveAttribute('aria-hidden');
+  });
+  it('should hide the background again when reopened after closing', () => {
+    const { rerender } = render(<Overlay isActive />);
+    rerender(<Overlay isActive={false} />);
+    expect(background).not.toHaveAttribute('inert');
+
+    rerender(<Overlay isActive />);
+    expect(background).toHaveAttribute('inert');
+    expect(background).toHaveAttribute('aria-hidden', 'true');
+  });
+
+  it('should keep the background hidden until the last of several overlays is released', () => {
+    background.setAttribute('aria-hidden', 'false');
+    function Two({ first, second }: { first: boolean; second: boolean }) {
+      return (
+        <>
+          <Overlay isActive={first} />
+          <Overlay isActive={second} />
+        </>
+      );
+    }
+    const { rerender } = render(<Two first second />);
+
+    rerender(<Two first={false} second />);
+    expect(background).toHaveAttribute('inert');
+    expect(background).toHaveAttribute('aria-hidden', 'true');
+
+    rerender(<Two first={false} second={false} />);
+    expect(background).not.toHaveAttribute('inert');
+    expect(background).toHaveAttribute('aria-hidden', 'false');
+  });
+
+  describe('runWhenNotInert', () => {
+    it('should run right away when the element is not inside inert', () => {
+      const task = jest.fn();
+      runWhenNotInert(background, task);
+      expect(task).toHaveBeenCalledTimes(1);
+    });
+
+    it('should run as soon as the background is released', () => {
+      const task = jest.fn();
+      const { rerender } = render(<Overlay isActive />);
+      runWhenNotInert(background, task);
+      expect(task).not.toHaveBeenCalled();
+
+      rerender(<Overlay isActive={false} />);
+      expect(task).toHaveBeenCalledTimes(1);
+    });
+
+    it('should drop the task when the inert is not released in the same pass', async () => {
+      const task = jest.fn();
+      const { rerender } = render(<Overlay isActive />);
+      runWhenNotInert(background, task);
+      await Promise.resolve();
+
+      rerender(<Overlay isActive={false} />);
+      expect(task).not.toHaveBeenCalled();
+    });
   });
 });

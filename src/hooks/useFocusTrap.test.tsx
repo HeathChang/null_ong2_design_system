@@ -73,6 +73,35 @@ describe('useFocusTrap', () => {
   });
 
 
+  it('should not restore focus when restoreFocus is false', async () => {
+    function NoRestore() {
+      const [isActive, setIsActive] = useState(false);
+      const ref = useRef<HTMLDivElement>(null);
+      useFocusTrap(ref, isActive, { restoreFocus: false });
+      return (
+        <>
+          <button type="button" onClick={() => setIsActive(true)}>
+            열기
+          </button>
+          <div ref={ref} tabIndex={-1}>
+            <button type="button" onClick={() => setIsActive(false)}>
+              닫기
+            </button>
+          </div>
+        </>
+      );
+    }
+
+    render(<NoRestore />);
+    const opener = screen.getByRole('button', { name: '열기' });
+    await userEvent.click(opener);
+    const close = screen.getByRole('button', { name: '닫기' });
+    expect(close).toHaveFocus();
+
+    await userEvent.click(close);
+    expect(opener).not.toHaveFocus();
+  });
+
   it('should honour an explicit initial focus target', () => {
     function TrappedWithInitial() {
       const ref = useRef<HTMLDivElement>(null);
@@ -112,5 +141,25 @@ describe('useFocusTrap', () => {
     render(<TrappedWithOutsideInitial />);
     // 트랩 밖으로 포커스를 보내면 트랩의 의미가 없다.
     expect(screen.getByRole('button', { name: '안쪽' })).toHaveFocus();
+  });
+  it('should use the restoreFocus value current at close time', () => {
+    function Toggle({ isActive, restoreFocus }: { isActive: boolean; restoreFocus: boolean }) {
+      const ref = useRef<HTMLDivElement>(null);
+      useFocusTrap(ref, isActive, { restoreFocus });
+      return (
+        <div ref={ref} tabIndex={-1}>
+          <button type="button">안쪽</button>
+        </div>
+      );
+    }
+    const opener = document.createElement('button');
+    document.body.appendChild(opener);
+    opener.focus();
+
+    const { rerender } = render(<Toggle isActive restoreFocus />);
+    rerender(<Toggle isActive restoreFocus={false} />);
+    rerender(<Toggle isActive={false} restoreFocus={false} />);
+    expect(opener).not.toHaveFocus();
+    opener.remove();
   });
 });

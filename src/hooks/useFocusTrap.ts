@@ -1,4 +1,4 @@
-import { useEffect } from 'react';
+import { useEffect, useRef } from 'react';
 import type { RefObject } from 'react';
 
 /** 포커스 가능한 요소 셀렉터 */
@@ -16,15 +16,21 @@ const FOCUSABLE_SELECTOR = [
  * 모달, 다이얼로그 등 사용자가 컨테이너 밖으로 Tab을 통해 빠져나가면 안 되는 경우 사용한다.
  *
  * - 활성화 시: `initialFocus`가 있으면 그 요소로, 없으면 첫 포커스 가능 요소로 이동
- * - 비활성화 시: 이전 포커스 요소로 복원
+ * - 비활성화 시: 이전 포커스 요소로 복원 (`restoreFocus: false` 면 하지 않는다.
+ *   배경에 `inert`를 함께 거는 경우, 이 복원은 배경 처리를 풀기 전에 일어나 실제 브라우저에서 무시될 수 있다.
+ *   그럴 때는 복원을 끄고 배경 처리를 푼 뒤에 직접 포커스를 되돌린다. Modal 이 그렇게 한다)
  * - Tab / Shift+Tab으로 마지막/첫 요소에서 순환
  */
 export function useFocusTrap(
   ref: RefObject<HTMLElement | null>,
   isActive: boolean,
-  options: { initialFocus?: RefObject<HTMLElement | null> } = {},
+  options: { initialFocus?: RefObject<HTMLElement | null>; restoreFocus?: boolean } = {},
 ): void {
-  const { initialFocus } = options;
+  const { initialFocus, restoreFocus = true } = options;
+  // 열린 동안 값이 바뀌어도 트랩을 다시 걸지 않도록 ref 로 읽는다 (정리할 때의 값을 쓴다).
+  // 닫는 렌더에서 함께 바뀐 값도 반영되도록 렌더 중에 갱신한다(useEscapeKey 와 같은 방식).
+  const restoreFocusRef = useRef(restoreFocus);
+  restoreFocusRef.current = restoreFocus;
 
   useEffect(() => {
     if (!isActive) return;
@@ -82,7 +88,7 @@ export function useFocusTrap(
 
     return () => {
       document.removeEventListener('keydown', handleKeyDown);
-      previousActiveElement?.focus?.();
+      if (restoreFocusRef.current) previousActiveElement?.focus?.();
     };
   }, [ref, isActive, initialFocus]);
 }

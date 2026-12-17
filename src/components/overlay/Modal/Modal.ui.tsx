@@ -5,6 +5,7 @@ import { useBodyScrollLock } from '../../../hooks/useBodyScrollLock';
 import { useEscapeKey } from '../../../hooks/useEscapeKey';
 import { useFocusTrap } from '../../../hooks/useFocusTrap';
 import { useInertBackground } from '../../../hooks/useInertBackground';
+import { useRestoreFocus } from '../../../hooks/useRestoreFocus';
 import { useDsStrings } from '../../../i18n';
 
 export const MODAL_SIZES = ['sm', 'md', 'lg', 'xl'] as const;
@@ -85,9 +86,19 @@ export function Modal({
 
   // 겹친 오버레이 중 가장 위에 있는 것만 ESC에 반응한다 (useEscapeKey 내부 스택).
   useEscapeKey(isOpen && closeOnEscape, onClose);
-  useFocusTrap(dialogRef, isOpen, { ...(initialFocusRef !== undefined && { initialFocus: initialFocusRef }) });
+  useFocusTrap(dialogRef, isOpen, {
+    restoreFocus: false,
+    ...(initialFocusRef !== undefined && { initialFocus: initialFocusRef }),
+  });
   useBodyScrollLock(isOpen);
   useInertBackground(dialogRef, isOpen);
+  /*
+   * 포커스 되돌리기는 마지막에 둔다. React는 effect 정리를 선언 순서대로 실행하므로
+   * 스크롤 잠금과 배경 inert를 푼 직후 같은 정리 흐름에서 곧바로 포커스를 되돌린다.
+   * (실제 브라우저는 inert 안의 opener에 포커스를 주지 않는다. 형제 모달이 아직 inert를 잡고 있으면
+   * useRestoreFocus가 그 모달이 배경 처리를 푸는 순간까지 기다린다.)
+   */
+  useRestoreFocus(isOpen);
 
   const handleOverlayPointerDown = useCallback((event: MouseEvent<HTMLDivElement>) => {
     isPointerDownOnOverlay.current = event.target === event.currentTarget;

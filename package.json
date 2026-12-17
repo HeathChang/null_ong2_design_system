@@ -1,6 +1,6 @@
 {
   "name": "null_ong2-design-system",
-  "version": "0.4.0",
+  "version": "0.4.1",
   "description": "Production-ready React design system library",
   "keywords": [
     "react",
@@ -108,7 +108,7 @@
     {
       "name": "JS — 전체 import",
       "path": "dist/index.mjs",
-      "limit": "32 kB"
+      "limit": "32.5 kB"
     },
     {
       "name": "CSS — 전체",
