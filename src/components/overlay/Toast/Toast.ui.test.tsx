@@ -1,6 +1,7 @@
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { ToastProvider, useToast } from './Toast.ui';
+import type { ToastApi } from './Toast.ui';
 
 function TestTrigger({ message, variant }: { message: string; variant?: 'success' | 'danger' }) {
   const toast = useToast();
@@ -98,18 +99,218 @@ describe('Toast', () => {
     );
     await user.click(screen.getByRole('button', { name: '알림' }));
 
-    const container = screen.getByRole('region', { name: '알림' });
-    fireEvent.mouseEnter(container);
+    await user.hover(screen.getByText('읽는 중'));
     act(() => {
       jest.advanceTimersByTime(5000);
     });
     expect(screen.getByText('읽는 중')).toBeInTheDocument();
 
-    fireEvent.mouseLeave(container);
+    await user.unhover(screen.getByText('읽는 중'));
     act(() => {
       jest.advanceTimersByTime(3100);
     });
     expect(screen.queryByText('읽는 중')).not.toBeInTheDocument();
+  });
+
+  describe('pause state after a toast is removed', () => {
+    let api: ToastApi;
+    function Capture() {
+      api = useToast();
+      return <button>바깥</button>;
+    }
+    const setup = (maxToasts = 5) => {
+      render(
+        <ToastProvider maxToasts={maxToasts}>
+          <Capture />
+        </ToastProvider>
+      );
+      return userEvent.setup({ advanceTimers: jest.advanceTimersByTime });
+    };
+    const show = (message: string, duration = 1000) => {
+      let id = '';
+      act(() => {
+        id = api.show(message, { duration });
+      });
+      return id;
+    };
+    const advance = (ms: number) =>
+      act(() => {
+        jest.advanceTimersByTime(ms);
+      });
+    const closeButtons = () => screen.getAllByLabelText('알림 닫기');
+
+    it('should auto-dismiss the next toast after closing one with the keyboard', async () => {
+      const user = setup();
+      show('처음', 0);
+      act(() => closeButtons()[0]?.focus());
+      await user.keyboard('{Enter}');
+      expect(screen.queryByText('처음')).not.toBeInTheDocument();
+
+      show('다음');
+      advance(1100);
+      expect(screen.queryByText('다음')).not.toBeInTheDocument();
+    });
+
+    it('should resume the remaining toasts after closing one with the keyboard', async () => {
+      const user = setup();
+      show('처음', 0);
+      show('남은 것');
+      act(() => closeButtons()[0]?.focus());
+      await user.keyboard('{Enter}');
+
+      advance(1100);
+      expect(screen.queryByText('남은 것')).not.toBeInTheDocument();
+    });
+
+    it('should resume when the focused toast is dismissed from code', () => {
+      setup();
+      const id = show('처음', 0);
+      show('남은 것');
+      act(() => closeButtons()[0]?.focus());
+      act(() => api.dismiss(id));
+
+      advance(1100);
+      expect(screen.queryByText('남은 것')).not.toBeInTheDocument();
+    });
+
+    it('should resume when the focused toast is pushed out by maxToasts', () => {
+      setup(1);
+      show('처음', 0);
+      act(() => closeButtons()[0]?.focus());
+      show('다음');
+
+      advance(1100);
+      expect(screen.queryByText('다음')).not.toBeInTheDocument();
+    });
+
+    it('should stay paused when another toast is removed while one keeps focus', () => {
+      setup();
+      show('읽는 중');
+      const id = show('다른 것', 0);
+      act(() => closeButtons()[0]?.focus());
+      act(() => api.dismiss(id));
+
+      advance(5000);
+      expect(screen.getByText('읽는 중')).toBeInTheDocument();
+    });
+
+    it('should not stay paused after the hovered last toast is removed without a leave event', async () => {
+      const user = setup();
+      const id = show('처음', 0);
+      await user.hover(screen.getByText('처음'));
+      act(() => api.dismiss(id));
+
+      show('다음');
+      advance(1100);
+      expect(screen.queryByText('다음')).not.toBeInTheDocument();
+    });
+
+    it('should resume after closing one of several toasts by touch', async () => {
+      const user = setup();
+      show('처음', 0);
+      show('남은 것');
+      await user.pointer({ keys: '[TouchA]', target: closeButtons()[0] as HTMLElement });
+      expect(screen.queryByText('처음')).not.toBeInTheDocument();
+
+      advance(1100);
+      expect(screen.queryByText('남은 것')).not.toBeInTheDocument();
+    });
+
+    it('should resume when the hovered toast is dismissed from code and others remain', async () => {
+      const user = setup();
+      const id = show('처음', 0);
+      show('남은 것');
+      await user.hover(screen.getByText('처음'));
+      act(() => api.dismiss(id));
+
+      advance(1100);
+      expect(screen.queryByText('남은 것')).not.toBeInTheDocument();
+    });
+
+    it('should stay paused when another toast is removed while one is hovered', async () => {
+      const user = setup();
+      show('읽는 중');
+      const id = show('다른 것', 0);
+      await user.hover(screen.getByText('읽는 중'));
+      act(() => api.dismiss(id));
+
+      advance(5000);
+      expect(screen.getByText('읽는 중')).toBeInTheDocument();
+    });
+
+    it('should keep a tapped toast paused until the user taps outside', async () => {
+      const user = setup();
+      show('읽는 중');
+      await user.pointer({ keys: '[TouchA]', target: screen.getByText('읽는 중') });
+      advance(5000);
+      expect(screen.getByText('읽는 중')).toBeInTheDocument();
+
+      await user.pointer({ keys: '[TouchA]', target: screen.getByRole('button', { name: '바깥' }) });
+      advance(1100);
+      expect(screen.queryByText('읽는 중')).not.toBeInTheDocument();
+    });
+
+    it('should resume when the mouse leaves the window', () => {
+      setup();
+      show('읽는 중');
+      const toast = screen.getByText('읽는 중');
+      fireEvent.pointerOver(toast);
+      advance(5000);
+      expect(toast).toBeInTheDocument();
+
+      fireEvent.pointerOut(toast, { relatedTarget: null });
+      advance(1100);
+      expect(toast).not.toBeInTheDocument();
+    });
+
+    it('should resume when focus moves out of the toast', () => {
+      setup();
+      show('읽는 중');
+      act(() => closeButtons()[0]?.focus());
+      advance(5000);
+      expect(screen.getByText('읽는 중')).toBeInTheDocument();
+
+      act(() => screen.getByRole('button', { name: '바깥' }).focus());
+      advance(1100);
+      expect(screen.queryByText('읽는 중')).not.toBeInTheDocument();
+    });
+  });
+
+  it('should stay paused while hovered even after focus leaves', async () => {
+    const user = userEvent.setup({ advanceTimers: jest.advanceTimersByTime });
+    render(
+      <ToastProvider>
+        <TestTrigger message="읽는 중" />
+      </ToastProvider>
+    );
+    const trigger = screen.getByRole('button', { name: '알림' });
+    await user.click(trigger);
+    await user.hover(screen.getByText('읽는 중'));
+    act(() => screen.getByLabelText('알림 닫기').focus());
+    act(() => trigger.focus());
+
+    act(() => {
+      jest.advanceTimersByTime(5000);
+    });
+    expect(screen.getByText('읽는 중')).toBeInTheDocument();
+  });
+
+  it('should stay paused while focused even after the pointer leaves', async () => {
+    const user = userEvent.setup({ advanceTimers: jest.advanceTimersByTime });
+    render(
+      <ToastProvider>
+        <TestTrigger message="읽는 중" />
+      </ToastProvider>
+    );
+    await user.click(screen.getByRole('button', { name: '알림' }));
+    act(() => screen.getByLabelText('알림 닫기').focus());
+    await user.hover(screen.getByText('읽는 중'));
+    await user.unhover(screen.getByText('읽는 중'));
+
+    act(() => {
+      jest.advanceTimersByTime(5000);
+    });
+    expect(screen.getByText('읽는 중')).toBeInTheDocument();
   });
 
   it('should keep the live region mounted before any toast appears', () => {

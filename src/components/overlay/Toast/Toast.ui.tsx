@@ -76,7 +76,10 @@ export function ToastProvider({
 }: ToastProviderProps) {
   const strings = useDsStrings();
   const [toasts, setToasts] = useState<ToastItem[]>([]);
-  const [isPaused, setIsPaused] = useState(false);
+  // 마우스와 포커스를 따로 센다. 하나로 합치면 한쪽이 나갈 때 다른 쪽의 멈춤까지 풀린다.
+  const [isHovered, setIsHovered] = useState(false);
+  const [isFocused, setIsFocused] = useState(false);
+  const containerRef = useRef<HTMLDivElement>(null);
 
   const dismiss = useCallback((id: string) => {
     setToasts((prev) => prev.filter((toast) => toast.id !== id));
@@ -115,8 +118,41 @@ export function ToastProvider({
     [show, dismiss],
   );
 
-  const pause = useCallback(() => setIsPaused(true), []);
-  const resume = useCallback(() => setIsPaused(false), []);
+  // 포인터가 가리키는 토스트 안의 요소. 그 토스트가 사라졌는지 알기 위해 기억한다.
+  const hoveredRef = useRef<Node | null>(null);
+
+  // React의 onPointerLeave는 가리키던 요소가 제거되면 오지 않을 수 있어 document에서 직접 듣는다.
+  // 터치는 손을 떼도 풀지 않는다. 토스트를 눌러 멈춰 두고 읽다가 바깥을 누르면 다시 센다.
+  useEffect(() => {
+    const setHovered = (target: EventTarget | null) => {
+      const inside =
+        target instanceof Node && containerRef.current?.contains(target) === true;
+      hoveredRef.current = inside ? target : null;
+      setIsHovered(inside);
+    };
+    const handleOver = (event: PointerEvent) => setHovered(event.target);
+    const handleOut = (event: PointerEvent) => {
+      // relatedTarget이 없으면 창 밖으로 나간 것이다. 창 안의 이동은 뒤따르는 pointerover가 처리한다.
+      if (!event.relatedTarget && event.pointerType !== 'touch') setHovered(null);
+    };
+    document.addEventListener('pointerover', handleOver, true);
+    document.addEventListener('pointerout', handleOut, true);
+    return () => {
+      document.removeEventListener('pointerover', handleOver, true);
+      document.removeEventListener('pointerout', handleOut, true);
+    };
+  }, []);
+
+  // 포커스나 포인터가 있던 토스트가 사라지면 나갔다는 이벤트가 오지 않을 수 있다.
+  // (React는 DOM을 바꾸는 동안 이벤트를 꺼 두어 제거된 버튼의 blur가 전달되지 않는다)
+  // 목록이 바뀔 때마다 실제 상태에 맞추지 않으면 멈춤이 풀리지 않아 뒤의 토스트가 남는다.
+  useEffect(() => {
+    if (containerRef.current?.contains(document.activeElement) !== true) setIsFocused(false);
+    if (hoveredRef.current?.isConnected !== true) {
+      hoveredRef.current = null;
+      setIsHovered(false);
+    }
+  }, [toasts]);
 
   return (
     <ToastContext.Provider value={api}>
@@ -128,23 +164,22 @@ export function ToastProvider({
           aria-live를 개별 토스트가 아닌 이 정적 컨테이너에 건다.
         */}
         <div
+          ref={containerRef}
           className={`ds-toast-container ds-toast-container--${position}`}
           data-ds-layer="toast"
           role="region"
           aria-label={strings.toastRegion}
           aria-live="polite"
           aria-atomic="false"
-          onMouseEnter={pause}
-          onMouseLeave={resume}
-          onFocusCapture={pause}
-          onBlurCapture={resume}
+          onFocusCapture={() => setIsFocused(true)}
+          onBlurCapture={() => setIsFocused(false)}
         >
           {toasts.map((toast) => (
             <ToastItemView
               key={toast.id}
               item={toast}
               onDismiss={dismiss}
-              isPaused={isPaused}
+              isPaused={isHovered || isFocused}
             />
           ))}
         </div>
